@@ -1955,18 +1955,15 @@ DROP TABLE test.account_copy;
 NOTICE:  AUDIT: SESSION,49,1,DDL,DROP TABLE,,,DROP TABLE test.account_copy,<none>,0
 --
 -- Create a table from a query
--- WHPG: the SELECT entries report 0 rows, the coordinator gets the
--- row count of CREATE TABLE AS only in ExecutorEnd. Accepted output until
--- the server provides it earlier.
 CREATE TABLE test.account_copy AS
 SELECT *
   FROM account;
 NOTICE:  AUDIT: OBJECT,50,1,READ,SELECT,TABLE,public.account,"CREATE TABLE test.account_copy AS
 SELECT *
-  FROM account",<none>,0
+  FROM account",<none>,3
 NOTICE:  AUDIT: SESSION,50,1,READ,SELECT,TABLE,public.account,"CREATE TABLE test.account_copy AS
 SELECT *
-  FROM account",<none>,0
+  FROM account",<none>,3
 NOTICE:  AUDIT: SESSION,50,2,DDL,CREATE TABLE AS,,,"CREATE TABLE test.account_copy AS
 SELECT *
   FROM account",<none>,0

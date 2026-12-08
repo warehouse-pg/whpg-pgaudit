@@ -1321,9 +1321,6 @@ DROP TABLE test.account_copy;
 
 --
 -- Create a table from a query
--- WHPG: the SELECT entries report 0 rows, the coordinator gets the
--- row count of CREATE TABLE AS only in ExecutorEnd. Accepted output until
--- the server provides it earlier.
 CREATE TABLE test.account_copy AS
 SELECT *
   FROM account;
