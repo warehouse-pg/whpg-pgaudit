@@ -14,6 +14,12 @@ WarehousePG changes on top adapt it to
 WarehousePG, including auditing of statements planned by GPORCA. The `main`
 branch tracks upstream pgAudit.
 
+Auditing of statements planned by GPORCA requires a WarehousePG 19 build whose
+GPORCA plans carry the permissions and the kind of every relation that a query
+references. Do not use this branch with an older build: there the audit log of
+a statement planned by GPORCA is incomplete, for example it has no entry for a
+view.
+
 ## Building and Testing
 
 With the WarehousePG `pg_config` on your `PATH`:

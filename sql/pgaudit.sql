@@ -1127,11 +1127,11 @@ INSERT INTO test3 (id, name)
 INSERT INTO test3 (id, name)
 		  VALUES (3, 'c');
 
-SELECT *
-  FROM test3, test2;
+-- WHPG: on one line, so that each audit entry is one line and the entries
+-- compare in any order. GPORCA logs the tables that its plan scans first.
+SELECT * FROM test3, test2;
 
-SELECT *
-  FROM vw_test3, test2;
+SELECT * FROM vw_test3, test2;
 
 SELECT *
   FROM test2
@@ -1943,8 +1943,8 @@ DROP EXTENSION pgaudit;
 
 --
 -- WHPG: auditing is switched on inside a transaction, after a statement that
--- ran with auditing off. The GPORCA layer does no work while auditing is off;
--- once it is on, the entry must name the view and its table again.
+-- ran with auditing off. Once it is on, the entry must name the view and its
+-- table again.
 CREATE TABLE whpg_switch_tbl (id int);
 CREATE VIEW whpg_switch_vw AS SELECT * FROM whpg_switch_tbl;
 SET pgaudit.log_relation = on;
@@ -1959,6 +1959,54 @@ SET pgaudit.log = 'none';
 SET pgaudit.log_relation = off;
 DROP VIEW whpg_switch_vw;
 DROP TABLE whpg_switch_tbl;
+
+--
+-- WHPG: each reference to a relation gets its own audit entry with either
+-- planner, also when a cached plan runs again. Statements are on one line, so
+-- that each audit entry is one line and the entries compare in any order.
+CREATE TABLE whpg_ref_tbl (id int, val int);
+CREATE VIEW whpg_ref_vw AS SELECT * FROM whpg_ref_tbl;
+INSERT INTO whpg_ref_tbl VALUES (1, 1), (2, 2);
+SET pgaudit.log_relation = on;
+SET pgaudit.log = 'read, write';
+
+-- a table that is read and written
+INSERT INTO whpg_ref_tbl SELECT id + 10, val FROM whpg_ref_tbl;
+
+-- a table used twice. The two audit entries are the same and gpdiff drops a
+-- repeated NOTICE line, so log them as INFO, which it leaves alone.
+SET pgaudit.log_level = 'info';
+SELECT count(*) FROM whpg_ref_tbl x JOIN whpg_ref_tbl y ON x.id = y.id;
+SET pgaudit.log_level = 'notice';
+
+-- a table used directly and through a view
+INSERT INTO whpg_ref_tbl SELECT id, val FROM whpg_ref_vw WHERE id < 0;
+
+-- a cached plan
+PREPARE whpg_ref_stmt AS SELECT count(*) FROM whpg_ref_vw;
+EXECUTE whpg_ref_stmt;
+EXECUTE whpg_ref_stmt;
+DEALLOCATE whpg_ref_stmt;
+
+-- a query that is planned inside a utility statement
+COPY (SELECT count(*) FROM whpg_ref_vw) TO stdout;
+
+-- a query that is planned while a utility statement folds a function. The
+-- function reads the view on the coordinator only, as a segment cannot run a
+-- function that reads a table.
+CREATE FUNCTION whpg_ref_fn() RETURNS int LANGUAGE plpgsql IMMUTABLE AS $$ BEGIN IF gp_execution_segment() = -1 THEN RETURN (SELECT count(*) FROM whpg_ref_vw); END IF; RETURN 0; END $$;
+COPY whpg_ref_tbl FROM stdin WHERE id > whpg_ref_fn();
+\.
+
+-- only the read is logged
+SET pgaudit.log = 'read';
+INSERT INTO whpg_ref_tbl SELECT id + 20, val FROM whpg_ref_tbl;
+
+SET pgaudit.log = 'none';
+SET pgaudit.log_relation = off;
+DROP FUNCTION whpg_ref_fn();
+DROP VIEW whpg_ref_vw;
+DROP TABLE whpg_ref_tbl;
 
 -- Cleanup
 -- Set client_min_messages up to warning to avoid noise
