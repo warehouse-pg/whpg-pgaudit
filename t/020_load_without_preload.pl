@@ -3,10 +3,10 @@
 # number of times.
 #
 # pgaudit refuses to load unless it is preloaded.  A load that fails is not
-# remembered, so it can be tried again in the same session.  The WarehousePG
-# GPORCA layer installs planner and ExecutorStart hooks at load time; if a
-# failed load left them installed, a second attempt would chain the hooks to
-# themselves and the next statement would recurse until the backend crashed.
+# remembered, so it can be tried again in the same session.  pgaudit installs
+# planner and executor hooks at load time; if a failed load left them
+# installed, a second attempt would chain the hooks to themselves and the next
+# statement would recurse until the backend crashed.
 #
 # The regression test cannot cover this because it needs pgaudit preloaded.
 #-------------------------------------------------------------------------------

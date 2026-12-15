@@ -44,7 +44,7 @@
 
 /* WHPG PATCH Starts */
 #include "cdb/cdbvars.h"
-#include "pgaudit_orca.h"
+#include "optimizer/planner.h"
 /* WHPG PATCH Ends */
 
 PG_MODULE_MAGIC_EXT(.name = "pgaudit", .version = PGAUDIT_VERSION);
@@ -1479,6 +1479,9 @@ static ProcessUtility_hook_type next_ProcessUtility_hook = NULL;
 static object_access_hook_type next_object_access_hook = NULL;
 static ExecutorStart_hook_type next_ExecutorStart_hook = NULL;
 static ExecutorEnd_hook_type next_ExecutorEnd_hook = NULL;
+/* WHPG PATCH Starts */
+static planner_hook_type next_planner_hook = NULL;
+/* WHPG PATCH Ends */
 
 /*
  * Are the executor hooks required for the current configuration?
@@ -1497,6 +1500,44 @@ audit_executor_enabled(void)
     return (auditLogBitmap & LOG_EXECUTOR) != 0 ||
            (auditRole != NULL && auditRole[0] != '\0');
 }
+
+/* WHPG PATCH Starts */
+/*
+ * Hook the planner so a permission check made while planning is not taken for
+ * a statement's own.
+ *
+ * GPORCA checks the permissions of a query when it plans it.  The executor
+ * checks them again from the plan, and that is the check to audit.  A query
+ * can be planned while the stack item on top still waits for its own check,
+ * as for COPY (query) TO, so that item does not wait while the planner runs.
+ */
+static PlannedStmt *
+pgaudit_planner_hook(Query *parse, const char *query_string, int cursorOptions,
+                     ParamListInfo boundParams, ExplainState *es)
+{
+    AuditEventStackItem *stackItem = auditEventStack;
+    planner_hook_type planner = next_planner_hook ? next_planner_hook :
+                                                    standard_planner;
+    PlannedStmt *result;
+
+    if (stackItem == NULL || !stackItem->auditEvent.permsPending)
+        return planner(parse, query_string, cursorOptions, boundParams, es);
+
+    stackItem->auditEvent.permsPending = false;
+
+    PG_TRY();
+    {
+        result = planner(parse, query_string, cursorOptions, boundParams, es);
+    }
+    PG_FINALLY();
+    {
+        stackItem->auditEvent.permsPending = true;
+    }
+    PG_END_TRY();
+
+    return result;
+}
+/* WHPG PATCH Ends */
 
 /*
  * Hook ExecutorStart to get the query text and basic command type for queries
@@ -1614,47 +1655,6 @@ pgaudit_ExecutorCheckPerms_hook(List *rangeTabls,
     bool ownCheck = auditEventStack != NULL &&
                     auditEventStack->auditEvent.permsPending;
 
-/* WHPG PATCH Starts */
-    /* The lists as passed by the caller, which the next hook gets */
-    List *callerRangeTabls = rangeTabls;
-    List *callerPermInfos = permInfos;
-
-    /*
-     * ORCA compatibility: capture rtable during planning, use cached during
-     * execution.  orca_resolve_rtable() handles both cases:
-     * - During planning: captures rangeTabls, returns false
-     * - During execution: returns true and the cached data on a hit
-     *
-     * The cached lists are only for auditing.
-     */
-    {
-        List *cached_rtable = NIL;
-        List *cached_perminfos = NIL;
-
-        if (orca_resolve_rtable(rangeTabls, permInfos,
-                                &cached_rtable, &cached_perminfos))
-        {
-            rangeTabls = cached_rtable;
-            permInfos = cached_perminfos;
-        }
-    }
-
-    /*
-     * Skip logging if we're in ORCA planner context. ORCA calls
-     * ExecCheckPermissions during planning, but we only want to log during
-     * actual execution.  A planning-time check is never the top stack item's
-     * own check, so leave permsPending for the check made at execution.
-     */
-    if (orca_in_planner())
-    {
-        if (next_ExecutorCheckPerms_hook &&
-            !(*next_ExecutorCheckPerms_hook)(callerRangeTabls, callerPermInfos,
-                                             ereport_on_violation))
-            return false;
-        return true;
-    }
-/* WHPG PATCH Ends */
-
     if (ownCheck)
         auditEventStack->auditEvent.permsPending = false;
 
@@ -1737,12 +1737,10 @@ pgaudit_ExecutorCheckPerms_hook(List *rangeTabls,
     }
 
     /* Call the next hook function */
-/* WHPG PATCH Starts */
     if (next_ExecutorCheckPerms_hook &&
-        !(*next_ExecutorCheckPerms_hook)(callerRangeTabls, callerPermInfos,
+        !(*next_ExecutorCheckPerms_hook)(rangeTabls, permInfos,
                                          ereport_on_violation))
         return false;
-/* WHPG PATCH Ends */
 
     return true;
 }
@@ -2390,15 +2388,6 @@ _PG_init(void)
         ereport(ERROR, (errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
                 errmsg("pgaudit must be loaded via shared_preload_libraries")));
 
-/* WHPG PATCH Starts */
-    /*
-     * Initialize ORCA compatibility layer.  It installs hooks, so it must come
-     * after the check above: a load that fails is not remembered and may be
-     * tried again, which would install the hooks a second time.
-     */
-    orca_init(audit_executor_enabled);
-/* WHPG PATCH Ends */
-
     /* Define pgaudit.log */
     DefineCustomStringVariable(
         "pgaudit.log",
@@ -2591,6 +2580,11 @@ _PG_init(void)
 
     next_ExecutorCheckPerms_hook = ExecutorCheckPerms_hook;
     ExecutorCheckPerms_hook = pgaudit_ExecutorCheckPerms_hook;
+
+/* WHPG PATCH Starts */
+    next_planner_hook = planner_hook;
+    planner_hook = pgaudit_planner_hook;
+/* WHPG PATCH Ends */
 
     next_ProcessUtility_hook = ProcessUtility_hook;
     ProcessUtility_hook = pgaudit_ProcessUtility_hook;
