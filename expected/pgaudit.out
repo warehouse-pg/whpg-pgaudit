@@ -2952,12 +2952,21 @@ NOTICE:  AUDIT: SESSION,24,1,READ,SELECT,VIEW,public.whpg_ref_vw,COPY (SELECT co
 NOTICE:  AUDIT: SESSION,24,1,READ,SELECT,TABLE,public.whpg_ref_tbl,COPY (SELECT count(*) FROM whpg_ref_vw) TO stdout,<not logged>
 4
 NOTICE:  AUDIT: SESSION,24,2,READ,COPY,,,COPY (SELECT count(*) FROM whpg_ref_vw) TO stdout,<not logged>
+-- a query that is planned while a utility statement folds a function. The
+-- function reads the view on the coordinator only, as a segment cannot run a
+-- function that reads a table.
+CREATE FUNCTION whpg_ref_fn() RETURNS int LANGUAGE plpgsql IMMUTABLE AS $$ BEGIN IF gp_execution_segment() = -1 THEN RETURN (SELECT count(*) FROM whpg_ref_vw); END IF; RETURN 0; END $$;
+COPY whpg_ref_tbl FROM stdin WHERE id > whpg_ref_fn();
+NOTICE:  AUDIT: SESSION,25,1,READ,SELECT,VIEW,public.whpg_ref_vw,(SELECT count(*) FROM whpg_ref_vw),<not logged>
+NOTICE:  AUDIT: SESSION,25,1,READ,SELECT,TABLE,public.whpg_ref_tbl,(SELECT count(*) FROM whpg_ref_vw),<not logged>
+NOTICE:  AUDIT: SESSION,25,2,WRITE,COPY,TABLE,public.whpg_ref_tbl,COPY whpg_ref_tbl FROM stdin WHERE id > whpg_ref_fn(),<not logged>
 -- only the read is logged
 SET pgaudit.log = 'read';
 INSERT INTO whpg_ref_tbl SELECT id + 20, val FROM whpg_ref_tbl;
-NOTICE:  AUDIT: SESSION,25,1,READ,SELECT,TABLE,public.whpg_ref_tbl,"INSERT INTO whpg_ref_tbl SELECT id + 20, val FROM whpg_ref_tbl",<not logged>
+NOTICE:  AUDIT: SESSION,26,1,READ,SELECT,TABLE,public.whpg_ref_tbl,"INSERT INTO whpg_ref_tbl SELECT id + 20, val FROM whpg_ref_tbl",<not logged>
 SET pgaudit.log = 'none';
 SET pgaudit.log_relation = off;
+DROP FUNCTION whpg_ref_fn();
 DROP VIEW whpg_ref_vw;
 DROP TABLE whpg_ref_tbl;
 -- Cleanup

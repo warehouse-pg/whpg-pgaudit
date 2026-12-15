@@ -1991,12 +1991,20 @@ DEALLOCATE whpg_ref_stmt;
 -- a query that is planned inside a utility statement
 COPY (SELECT count(*) FROM whpg_ref_vw) TO stdout;
 
+-- a query that is planned while a utility statement folds a function. The
+-- function reads the view on the coordinator only, as a segment cannot run a
+-- function that reads a table.
+CREATE FUNCTION whpg_ref_fn() RETURNS int LANGUAGE plpgsql IMMUTABLE AS $$ BEGIN IF gp_execution_segment() = -1 THEN RETURN (SELECT count(*) FROM whpg_ref_vw); END IF; RETURN 0; END $$;
+COPY whpg_ref_tbl FROM stdin WHERE id > whpg_ref_fn();
+\.
+
 -- only the read is logged
 SET pgaudit.log = 'read';
 INSERT INTO whpg_ref_tbl SELECT id + 20, val FROM whpg_ref_tbl;
 
 SET pgaudit.log = 'none';
 SET pgaudit.log_relation = off;
+DROP FUNCTION whpg_ref_fn();
 DROP VIEW whpg_ref_vw;
 DROP TABLE whpg_ref_tbl;
 
