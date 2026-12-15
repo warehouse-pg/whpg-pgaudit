@@ -2909,24 +2909,23 @@ SET pgaudit.log = 'read, write';
 INSERT INTO whpg_ref_tbl SELECT id + 10, val FROM whpg_ref_tbl;
 NOTICE:  AUDIT: SESSION,18,1,WRITE,INSERT,TABLE,public.whpg_ref_tbl,"INSERT INTO whpg_ref_tbl SELECT id + 10, val FROM whpg_ref_tbl",<not logged>
 NOTICE:  AUDIT: SESSION,18,1,READ,SELECT,TABLE,public.whpg_ref_tbl,"INSERT INTO whpg_ref_tbl SELECT id + 10, val FROM whpg_ref_tbl",<not logged>
--- a table used twice, and a table used directly and through a view
+-- a table used twice. The two audit entries are the same and gpdiff drops a
+-- repeated NOTICE line, so log them as INFO, which it leaves alone.
+SET pgaudit.log_level = 'info';
 SELECT count(*) FROM whpg_ref_tbl x JOIN whpg_ref_tbl y ON x.id = y.id;
-NOTICE:  AUDIT: SESSION,19,1,READ,SELECT,TABLE,public.whpg_ref_tbl,SELECT count(*) FROM whpg_ref_tbl x JOIN whpg_ref_tbl y ON x.id = y.id,<not logged>
-NOTICE:  AUDIT: SESSION,19,1,READ,SELECT,TABLE,public.whpg_ref_tbl,SELECT count(*) FROM whpg_ref_tbl x JOIN whpg_ref_tbl y ON x.id = y.id,<not logged>
+INFO:  AUDIT: SESSION,19,1,READ,SELECT,TABLE,public.whpg_ref_tbl,SELECT count(*) FROM whpg_ref_tbl x JOIN whpg_ref_tbl y ON x.id = y.id,<not logged>
+INFO:  AUDIT: SESSION,19,1,READ,SELECT,TABLE,public.whpg_ref_tbl,SELECT count(*) FROM whpg_ref_tbl x JOIN whpg_ref_tbl y ON x.id = y.id,<not logged>
  count 
 -------
      4
 (1 row)
 
-SELECT count(*) FROM whpg_ref_tbl x JOIN whpg_ref_vw y ON x.id = y.id;
-NOTICE:  AUDIT: SESSION,20,1,READ,SELECT,TABLE,public.whpg_ref_tbl,SELECT count(*) FROM whpg_ref_tbl x JOIN whpg_ref_vw y ON x.id = y.id,<not logged>
-NOTICE:  AUDIT: SESSION,20,1,READ,SELECT,VIEW,public.whpg_ref_vw,SELECT count(*) FROM whpg_ref_tbl x JOIN whpg_ref_vw y ON x.id = y.id,<not logged>
-NOTICE:  AUDIT: SESSION,20,1,READ,SELECT,TABLE,public.whpg_ref_tbl,SELECT count(*) FROM whpg_ref_tbl x JOIN whpg_ref_vw y ON x.id = y.id,<not logged>
- count 
--------
-     4
-(1 row)
-
+SET pgaudit.log_level = 'notice';
+-- a table used directly and through a view
+INSERT INTO whpg_ref_tbl SELECT id, val FROM whpg_ref_vw WHERE id < 0;
+NOTICE:  AUDIT: SESSION,20,1,WRITE,INSERT,TABLE,public.whpg_ref_tbl,"INSERT INTO whpg_ref_tbl SELECT id, val FROM whpg_ref_vw WHERE id < 0",<not logged>
+NOTICE:  AUDIT: SESSION,20,1,READ,SELECT,VIEW,public.whpg_ref_vw,"INSERT INTO whpg_ref_tbl SELECT id, val FROM whpg_ref_vw WHERE id < 0",<not logged>
+NOTICE:  AUDIT: SESSION,20,1,READ,SELECT,TABLE,public.whpg_ref_tbl,"INSERT INTO whpg_ref_tbl SELECT id, val FROM whpg_ref_vw WHERE id < 0",<not logged>
 -- a cached plan
 PREPARE whpg_ref_stmt AS SELECT count(*) FROM whpg_ref_vw;
 NOTICE:  AUDIT: SESSION,21,1,READ,PREPARE,,,PREPARE whpg_ref_stmt AS SELECT count(*) FROM whpg_ref_vw,<not logged>

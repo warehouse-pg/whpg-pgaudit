@@ -1973,9 +1973,14 @@ SET pgaudit.log = 'read, write';
 -- a table that is read and written
 INSERT INTO whpg_ref_tbl SELECT id + 10, val FROM whpg_ref_tbl;
 
--- a table used twice, and a table used directly and through a view
+-- a table used twice. The two audit entries are the same and gpdiff drops a
+-- repeated NOTICE line, so log them as INFO, which it leaves alone.
+SET pgaudit.log_level = 'info';
 SELECT count(*) FROM whpg_ref_tbl x JOIN whpg_ref_tbl y ON x.id = y.id;
-SELECT count(*) FROM whpg_ref_tbl x JOIN whpg_ref_vw y ON x.id = y.id;
+SET pgaudit.log_level = 'notice';
+
+-- a table used directly and through a view
+INSERT INTO whpg_ref_tbl SELECT id, val FROM whpg_ref_vw WHERE id < 0;
 
 -- a cached plan
 PREPARE whpg_ref_stmt AS SELECT count(*) FROM whpg_ref_vw;

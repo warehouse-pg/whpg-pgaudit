@@ -1508,8 +1508,9 @@ audit_executor_enabled(void)
  *
  * GPORCA checks the permissions of a query when it plans it.  The executor
  * checks them again from the plan, and that is the check to audit.  A query
- * can be planned while the stack item on top still waits for its own check,
- * as for COPY (query) TO, so that item does not wait while the planner runs.
+ * can be planned while the stack item on top still waits for its own check:
+ * COPY (query) TO plans its query, and COPY ... WHERE may fold a function that
+ * runs one.  So that item does not wait while the planner runs.
  */
 static PlannedStmt *
 pgaudit_planner_hook(Query *parse, const char *query_string, int cursorOptions,
